@@ -20,14 +20,13 @@ class QNetwork(nn.Module):
         self.fc2 = nn.Linear(64, 128)
         self.fc3 = nn.Linear(128, 64)
         self.fc4 = nn.Linear(64, action_size)
-        self.dropout = nn.Dropout(p = 0.25)
         
         self.relu = nn.ReLU()
 
     def forward(self, state):
         """Build a network that maps state -> action values."""
-        x = self.dropout(self.relu(self.fc1(state)))
-        x = self.dropout(self.relu(self.fc2(x)))
-        x = self.dropout(self.relu(self.fc3(x)))
+        x = self.relu(self.fc1(state))
+        x = self.relu(self.fc2(x))
+        x = self.relu(self.fc3(x))
         x = self.fc4(x)
         return x
