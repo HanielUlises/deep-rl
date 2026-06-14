@@ -11,7 +11,7 @@ class ReplayBuffer:
         self.memory = deque(maxlen=buffer_size)
         self.priorities = deque(maxlen=buffer_size)
         self.batch_size = batch_size
-        self.alpha = 0.6
+        self.alpha = 0.4
         self.epsilon = 0.01
         
 
