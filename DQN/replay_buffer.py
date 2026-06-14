@@ -1,5 +1,6 @@
 import numpy as np
 from collections import deque, namedtuple
+import torch
 
 class ReplayBuffer:
     def __init__(self, action_size, buffer_size, batch_size, seed):
@@ -25,30 +26,29 @@ class ReplayBuffer:
         assert len(self.memory) >= self.batch_size
         priorities = np.array(self.priorities, dtype=np.float32)
 
-        # Compute sampling probabilities
         scaled_priorities = priorities ** self.alpha
         probs = scaled_priorities / scaled_priorities.sum()
 
-        # Sample indices according to probabilities
-        indices = np.random.choice(
-            len(self.memory),
-            self.batch_size,
-            replace=False,
-            p=probs
-        )
-
-        # Retrieve sampled transitions
+        indices = np.random.choice(len(self.memory), self.batch_size, replace=False, p=probs)
         samples = [self.memory[idx] for idx in indices]
 
-        # Importance-sampling weights
+        # convert to tensors
+        states = torch.from_numpy(np.vstack([e.state for e in samples])).float()
+        actions = torch.from_numpy(np.vstack([e.action for e in samples])).long()
+        rewards = torch.from_numpy(np.vstack([e.reward for e in samples])).float()
+        next_states = torch.from_numpy(np.vstack([e.next_state for e in samples])).float()
+        dones = torch.from_numpy(np.vstack([e.done for e in samples]).astype(np.uint8)).float()
+
         N = len(self.memory)
         weights = (N * probs[indices]) ** (-beta)
-
-        # Normalize for stability
         weights /= weights.max()
+        weights = weights.astype(np.float32)
 
-        return samples, weights, indices
+        return (states, actions, rewards, next_states, dones), weights, indices
 
     def update_priorities(self, indices, td_errors):
         for idx, error in zip(indices, td_errors):
-            self.priorities[idx] = abs(error) + self.epsilon
+            self.priorities[idx] = abs(float(error)) + self.epsilon
+
+    def __len__(self):
+        return len(self.memory)
