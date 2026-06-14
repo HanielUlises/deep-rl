@@ -1,9 +1,12 @@
 import numpy as np
+from collections import deque, namedtuple
 
 class ReplayBuffer:
     def __init__(self, action_size, buffer_size, batch_size, seed):
-        self.memory = []
-        self.priorities = []
+        np.random.seed(seed) 
+
+        self.memory = deque(maxlen=buffer_size)
+        self.priorities = deque(maxlen=buffer_size)
         self.batch_size = batch_size
         self.alpha = 0.6
         self.epsilon = 0.01
@@ -11,10 +14,13 @@ class ReplayBuffer:
 
     def add(self, state, action, reward, next_state, done):
         # store transition + assign max current priority to new transition
-        transition = (state, action, reward, next_state, done)
+        self.experience = namedtuple('Experience', ['state','action','reward','next_state','done'])
+        transition = self.experience(state, action, reward, next_state, done)
         max_priority = max(self.priorities) if len(self.priorities) > 0 else 1.0
         self.memory.append(transition)
         self.priorities.append(max_priority)
+
+        assert len(self.memory) >= self.batch_size
 
     
     def sample(self, beta=0.4):
