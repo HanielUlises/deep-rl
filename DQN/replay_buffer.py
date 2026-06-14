@@ -5,6 +5,8 @@ class ReplayBuffer:
     def __init__(self, action_size, buffer_size, batch_size, seed):
         np.random.seed(seed) 
 
+        self.experience = namedtuple('Experience', ['state','action','reward','next_state','done'])
+
         self.memory = deque(maxlen=buffer_size)
         self.priorities = deque(maxlen=buffer_size)
         self.batch_size = batch_size
@@ -14,16 +16,13 @@ class ReplayBuffer:
 
     def add(self, state, action, reward, next_state, done):
         # store transition + assign max current priority to new transition
-        self.experience = namedtuple('Experience', ['state','action','reward','next_state','done'])
         transition = self.experience(state, action, reward, next_state, done)
         max_priority = max(self.priorities) if len(self.priorities) > 0 else 1.0
         self.memory.append(transition)
         self.priorities.append(max_priority)
-
-        assert len(self.memory) >= self.batch_size
-
     
     def sample(self, beta=0.4):
+        assert len(self.memory) >= self.batch_size
         priorities = np.array(self.priorities, dtype=np.float32)
 
         # Compute sampling probabilities
