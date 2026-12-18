@@ -81,8 +81,8 @@ class Agent():
             experiences (Tuple[torch.Variable]): tuple of (s, a, r, s', done) tuples 
             gamma (float): discount factor
         """
-        states, actions, rewards, next_states, dones = experiences
-        weights = torch.from_numpy(weights).float().to(device)
+        states, actions, rewards, next_states, dones = (t.to(device) for t in experiences)
+        weights = torch.from_numpy(weights).float().unsqueeze(1).to(device)  # (B,1) to match td_error
 
         ## TODO: compute and minimize the loss
         "*** YOUR CODE HERE ***"

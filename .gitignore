@@ -1,0 +1,19 @@
+# Unity environment builds (download separately, see DQN/Navigation/README.md)
+Banana_Linux/
+Banana_Linux_NoVis/
+*.zip
+
+# Python
+__pycache__/
+.ipynb_checkpoints/
+
+# Logs
+unity-environment.log
+
+# LaTeX build files
+*.aux
+*.fdb_latexmk
+*.fls
+*.log
+*.out
+*.synctex.gz

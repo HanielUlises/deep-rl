@@ -1,0 +1,169 @@
+\documentclass[11pt]{article}
+\usepackage[margin=1in]{geometry}
+\usepackage[T1]{fontenc}
+\usepackage{lmodern}
+\usepackage{amsmath,amssymb}
+\usepackage{graphicx}
+\usepackage{booktabs}
+\usepackage{caption}
+\usepackage[section]{placeins}
+\usepackage[hidelinks]{hyperref}
+
+\captionsetup{font=small,labelfont=bf}
+
+\title{Navigation with a Dueling Deep Q-Network\\and Prioritized Experience Replay}
+\author{Haniel Ulises Vasquez Morales\\[2pt]\small Deep Reinforcement Learning, Project 1}
+\date{December 2026}
+
+\begin{document}
+\maketitle
+
+\begin{abstract}
+This report describes an agent trained to collect yellow bananas while avoiding blue ones in a three-dimensional Unity environment. The agent combines the Deep Q-Network of Mnih et al.\ with a dueling value--advantage architecture and proportional prioritized experience replay. Trained from a 37-dimensional state vector, it reached the required average score of $+13$ over 100 consecutive episodes at episode 754. The learning algorithm, network architecture and hyperparameters are documented below, together with the training curve and several directions for further improvement.
+\end{abstract}
+
+\section{Environment}
+
+The task is an episodic navigation problem in a square arena populated with yellow and blue bananas. The agent receives a reward of $+1$ for each yellow banana it collects and $-1$ for each blue banana. The objective is therefore to collect as many yellow bananas as possible within an episode while avoiding the blue ones.
+
+At each time step the agent observes a continuous state vector $s_t \in \mathbb{R}^{37}$, which encodes its velocity together with a ray-based perception of the objects lying in its forward field of view. The action space is discrete and contains four actions: move forward, move backward, turn left and turn right. The environment is considered solved when the agent obtains an average score of at least $+13$ over 100 consecutive episodes.
+
+\section{Learning Algorithm}
+
+\subsection{Deep Q-Learning}
+
+The agent learns an approximation $Q(s,a;\theta)$ of the optimal action-value function using the Deep Q-Network (DQN) algorithm~\cite{mnih2015}. Two networks with identical architecture are maintained: a local network with parameters $\theta$, which is optimized directly, and a target network with parameters $\theta^-$, which provides the bootstrap targets. For a transition $(s, a, r, s', d)$, where $d$ indicates whether $s'$ is terminal, the temporal-difference (TD) target and error are
+\begin{equation}
+y = r + \gamma\,(1-d)\,\max_{a'} Q(s', a'; \theta^-), \qquad \delta = y - Q(s, a; \theta).
+\end{equation}
+Instead of copying the local weights into the target network at fixed intervals, the target is updated softly after every learning step,
+\begin{equation}
+\theta^- \leftarrow \tau\,\theta + (1-\tau)\,\theta^-,
+\end{equation}
+with $\tau = 5 \times 10^{-4}$. Actions are chosen by an $\varepsilon$-greedy policy with respect to the local network. The exploration rate starts at $\varepsilon = 1.0$ and is multiplied by $0.995$ at the end of every episode, down to a floor of $0.01$. By episode 754 it had decayed to approximately $0.023$.
+
+The agent interacts with the environment at every time step, but it performs a gradient update only once every eight steps, provided the replay memory holds more transitions than one minibatch. Each update takes a single Adam step~\cite{kingma2015} on a minibatch of 64 transitions. The global gradient norm is clipped to 1.0 before the step, which limits the effect of occasional large TD errors.
+
+\subsection{Prioritized Experience Replay}
+
+Transitions are stored in a replay memory with a capacity of $10^5$ and sampled according to the proportional variant of prioritized experience replay~\cite{schaul2016}. Each transition $i$ carries a priority $p_i = |\delta_i| + \epsilon$, with $\epsilon = 0.01$, so that no transition has a sampling probability of zero. Newly added transitions receive the largest priority currently in the memory, which guarantees that each one is replayed at least once with high probability. A minibatch is drawn without replacement with probabilities
+\begin{equation}
+P(i) = \frac{p_i^{\alpha}}{\sum_k p_k^{\alpha}}, \qquad \alpha = 0.4,
+\end{equation}
+and the priorities of the sampled transitions are refreshed with their new TD errors after each update.
+
+Non-uniform sampling biases the gradient estimate, because transitions with large errors are seen more often than under the data distribution. The bias is corrected with importance-sampling weights
+\begin{equation}
+w_i = \frac{\left(N \cdot P(i)\right)^{-\beta}}{\max_j \left(N \cdot P(j)\right)^{-\beta}},
+\end{equation}
+where $N$ is the number of transitions in memory and the maximum is taken over the sampled minibatch. The exponent $\beta$ is annealed linearly from $0.4$ towards $1.0$ in increments of $0.001$ per episode, so that the correction becomes complete at episode 600. The network is trained to minimize the weighted squared TD error
+\begin{equation}
+\mathcal{L}(\theta) = \frac{1}{B} \sum_{i=1}^{B} w_i\, \delta_i^2,
+\end{equation}
+where $B = 64$ is the minibatch size.
+
+\subsection{Network Architecture}
+
+The Q-network follows the dueling architecture of Wang et al.~\cite{wang2016}. A shared body of three fully connected layers maps the state to a 64-dimensional feature vector. This feature vector feeds two separate linear heads: a value stream that outputs a scalar estimate $V(s)$ and an advantage stream that outputs one value $A(s,a)$ per action. The two streams are combined as
+\begin{equation}
+Q(s,a) = V(s) + A(s,a) - \frac{1}{|\mathcal{A}|} \sum_{a'} A(s,a').
+\end{equation}
+Subtracting the mean advantage makes the decomposition identifiable without changing the greedy policy. This separation lets the network learn how valuable a state is independently of the effect of each action, which is useful in this task, where many states call for no particular action. Table~\ref{tab:arch} lists the layers.
+
+\begin{table}[!htbp]
+\centering
+\caption{Layers of the dueling Q-network. All hidden layers use ReLU activations.}
+\label{tab:arch}
+\begin{tabular}{llc}
+\toprule
+Layer & Type & Output size \\
+\midrule
+Input & State vector & 37 \\
+FC1 & Linear + ReLU & 64 \\
+FC2 & Linear + ReLU & 128 \\
+FC3 & Linear + ReLU & 64 \\
+Value stream & Linear & 1 \\
+Advantage stream & Linear & 4 \\
+Output & $V + A - \operatorname{mean}(A)$ & 4 \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\subsection{Hyperparameters}
+
+Table~\ref{tab:hyper} lists the hyperparameters of the run reported in this document. Training was limited to 2000 episodes of at most 1000 steps each and stopped as soon as the solving criterion was met. All random number generators were seeded with 0.
+
+\begin{table}[!htbp]
+\centering
+\caption{Hyperparameters used for training.}
+\label{tab:hyper}
+\begin{tabular}{lc}
+\toprule
+Hyperparameter & Value \\
+\midrule
+Replay memory capacity & $10^5$ \\
+Minibatch size $B$ & 64 \\
+Discount factor $\gamma$ & 0.99 \\
+Learning rate (Adam) & $5 \times 10^{-4}$ \\
+Soft update coefficient $\tau$ & $5 \times 10^{-4}$ \\
+Update frequency & every 8 steps \\
+Gradient norm clipping & 1.0 \\
+Initial / final $\varepsilon$ & 1.0 / 0.01 \\
+$\varepsilon$ decay per episode & 0.995 \\
+Priority exponent $\alpha$ & 0.4 \\
+Priority offset $\epsilon$ & 0.01 \\
+Initial / final $\beta$ & 0.4 / 1.0 \\
+$\beta$ increment per episode & 0.001 \\
+Maximum steps per episode & 1000 \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\section{Results}
+
+Figure~\ref{fig:scores} shows the score obtained in each training episode, and Figure~\ref{fig:avg} shows the average over the preceding 100 episodes. For roughly the first 150 episodes, while $\varepsilon$ is still high, the agent's scores remain close to zero. Its performance then rises steadily until about episode 550, after which the average grows more slowly and approaches the threshold. The 100-episode average first reached $+13.00$ at episode 754, at which point training stopped and the network weights were saved to \texttt{checkpoint.pth}. Counted in the alternative convention, where the number of episodes excludes the 100-episode evaluation window, the environment was solved in 654 episodes.
+
+The individual episode scores vary considerably throughout training and range from below zero to 26 in a single episode. Part of this variation comes from the random placement of bananas in each episode, and part from the residual exploration of the $\varepsilon$-greedy policy.
+
+\begin{figure}[!htbp]
+\centering
+\includegraphics[width=0.7\textwidth]{figures/scores_per_episode.png}
+\caption{Score obtained in each training episode.}
+\label{fig:scores}
+\end{figure}
+
+\begin{figure}[!htbp]
+\centering
+\includegraphics[width=0.8\textwidth]{figures/average_score.pdf}
+\caption{Average score over the preceding 100 episodes, recorded every 10 episodes and at the final episode. During the first 100 episodes the average is taken over all episodes completed so far. The dashed line marks the solving threshold of $+13$.}
+\label{fig:avg}
+\end{figure}
+
+\FloatBarrier
+
+\section{Ideas for Future Work}
+
+Several extensions could improve sample efficiency and final performance.
+
+\paragraph{Double DQN.} The current target takes the maximum over the target network's own estimates, which is known to overestimate action values. Double DQN~\cite{vanhasselt2016} selects the next action with the local network and evaluates it with the target network. This requires a one-line change to the target computation and typically yields more stable learning.
+
+\paragraph{Efficient prioritized sampling.} The replay memory currently recomputes the sampling distribution over all stored priorities at every update, which costs $O(N)$ time per minibatch. Replacing it with a sum-tree, as proposed by Schaul et al.~\cite{schaul2016}, reduces sampling and priority updates to $O(\log N)$. Training would run considerably faster, and larger memories and more frequent updates would become practical.
+
+\paragraph{Hyperparameter study.} The run reported here updates the network only every eight steps and uses a small soft-update coefficient. A systematic search over the update frequency, $\tau$, the learning rate and the priority exponents $\alpha$ and $\beta$ would clarify which settings limit the learning speed. Results should be averaged over several random seeds, because a single run cannot separate the effect of a setting from run-to-run variation.
+
+\paragraph{Further Rainbow components.} Multi-step returns, noisy networks for exploration~\cite{fortunato2018} and distributional value estimation can each be added to the present agent. Their combination in the Rainbow agent~\cite{hessel2018} outperformed every individual component on the Atari benchmark, and the same components could be evaluated incrementally on this task.
+
+\paragraph{Learning from pixels.} The environment also offers a version in which the agent observes raw $84 \times 84$ RGB images instead of the engineered state vector. Replacing the fully connected body with a convolutional encoder, and stacking several consecutive frames to recover motion information, would test whether the same algorithm can learn directly from visual input.
+
+\begin{thebibliography}{9}
+\small
+\bibitem{mnih2015} V.~Mnih et al. Human-level control through deep reinforcement learning. \emph{Nature}, 518(7540):529--533, 2015.
+\bibitem{wang2016} Z.~Wang, T.~Schaul, M.~Hessel, H.~van Hasselt, M.~Lanctot and N.~de Freitas. Dueling network architectures for deep reinforcement learning. In \emph{ICML}, 2016.
+\bibitem{schaul2016} T.~Schaul, J.~Quan, I.~Antonoglou and D.~Silver. Prioritized experience replay. In \emph{ICLR}, 2016.
+\bibitem{vanhasselt2016} H.~van Hasselt, A.~Guez and D.~Silver. Deep reinforcement learning with double Q-learning. In \emph{AAAI}, 2016.
+\bibitem{kingma2015} D.~P.~Kingma and J.~Ba. Adam: A method for stochastic optimization. In \emph{ICLR}, 2015.
+\bibitem{fortunato2018} M.~Fortunato et al. Noisy networks for exploration. In \emph{ICLR}, 2018.
+\bibitem{hessel2018} M.~Hessel et al. Rainbow: Combining improvements in deep reinforcement learning. In \emph{AAAI}, 2018.
+\end{thebibliography}
+
+\end{document}
